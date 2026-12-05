@@ -349,6 +349,25 @@ class WorkbookCliTests(unittest.TestCase):
         self.assertEqual(spending["Account"].tolist(), ["PNC Spending"])
         self.assertEqual(savings["Account"].tolist(), ["PNC Savings"])
 
+    def test_everbank_savings_loader_handles_trailing_empty_field_and_signed_columns(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "everbank.csv"
+            path.write_text(
+                "Date,Check#,Transaction Type,Description,Debits(-),Credits(+)\n"
+                '12/01/2026,,DEBIT,Transfer out,$-322.91,,\n'
+                '11/30/2026,,CREDIT,Interest credit,,"$1,200.00",\n',
+                encoding="utf-8",
+            )
+
+            result = pipeline.load_everbank_savings(path)
+
+        self.assertEqual(result["Post Date"].tolist(), ["12/1/2026", "11/30/2026"])
+        self.assertEqual(result["Transaction Date"].tolist(), ["12/1/2026", "11/30/2026"])
+        self.assertEqual(result["Account"].tolist(), ["EverBank Performance Savings"] * 2)
+        self.assertEqual(result["Amount"].tolist(), [322.91, 1200.0])
+        self.assertEqual(result["Type"].tolist(), ["DEBIT", "CREDIT"])
+        self.assertEqual(result["Income or Expense"].tolist(), ["Expense", "Income"])
+
     def test_cli_requires_workbook_and_rejects_retired_options(self):
         with (
             patch.object(sys, "argv", ["pf-build-all-transactions"]),

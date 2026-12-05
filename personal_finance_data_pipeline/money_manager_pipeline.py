@@ -1134,11 +1134,37 @@ def load_rh_account_csv(path: Path, account_name: str) -> pd.DataFrame:
     return to_standard_frame(out)
 
 
+def load_everbank_savings(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, index_col=False)
+    df["PostDate"] = df["Date"].apply(parse_date)
+    debit_amounts = df["Debits(-)"].apply(parse_money)
+    credit_amounts = df["Credits(+)"].apply(parse_money)
+    df["AmountNum"] = debit_amounts.combine_first(credit_amounts)
+    df = df[df["PostDate"].notna() & df["AmountNum"].notna()].copy()
+
+    out = pd.DataFrame(
+        {
+            "Post Date": df["PostDate"].apply(format_mmddyyyy),
+            "Transaction Date": df["PostDate"].apply(format_mmddyyyy),
+            "Account": "EverBank Performance Savings",
+            "Amount": df["AmountNum"].abs(),
+            "Description": df["Description"].fillna("").astype(str),
+            "Type": df["Transaction Type"].fillna("").astype(str),
+            "Income or Expense": df["AmountNum"].apply(
+                lambda amount: "Income" if amount >= 0 else "Expense"
+            ),
+            "Description Category": "",
+        }
+    )
+    return to_standard_frame(out)
+
+
 SOURCE_LOADERS: Dict[str, Callable[[Path], pd.DataFrame]] = {
     "FirstBank All Accounts Transactions": load_firstbank,
     "FirstBank Gold Visa Transactions": load_firstbank,
     "PNC Spending Transactions": partial(load_pnc, account_name="PNC Spending"),
     "PNC Savings Transactions": partial(load_pnc, account_name="PNC Savings"),
+    "EverBank Performance Savings Transactions": load_everbank_savings,
     "PNC Cash Rewards Visa": load_pnc_cash_rewards_visa,
     "Upwork Transactions": load_upwork,
     "Robinhood Spending Settled Transactions": load_rh_spending_settled,

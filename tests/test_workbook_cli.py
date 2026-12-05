@@ -363,5 +363,56 @@ class WorkbookCliTests(unittest.TestCase):
                     pipeline.parse_args([option, "unused"])
 
 
+class ParsePncDescriptionAndTypeTests(unittest.TestCase):
+    def test_ach_credit_extraction(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "INTERNET TRUCKST PAYROLL ACH CREDIT"
+        )
+        self.assertEqual(description, "INTERNET TRUCKST PAYROLL")
+        self.assertEqual(type_val, "ACH CREDIT")
+
+    def test_ach_credit_with_card_suffix(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "INTERNET TRUCKST PAYROLL ACH CREDIT xx2504"
+        )
+        self.assertEqual(description, "INTERNET TRUCKST PAYROLL")
+        self.assertEqual(type_val, "ACH CREDIT")
+
+    def test_ach_debit_extraction(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "UTILITY PAYMENT ACH DEBIT"
+        )
+        self.assertEqual(description, "UTILITY PAYMENT")
+        self.assertEqual(type_val, "ACH DEBIT")
+
+    def test_ach_debit_with_card_suffix(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "UTILITY PAYMENT ACH DEBIT xx5678"
+        )
+        self.assertEqual(description, "UTILITY PAYMENT")
+        self.assertEqual(type_val, "ACH DEBIT")
+
+    def test_ach_generic_extraction(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "ACH TRANSFER"
+        )
+        self.assertEqual(description, "ACH TRANSFER")
+        self.assertEqual(type_val, "ACH")
+
+    def test_debit_card_purchase(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "MERCHANT DEBIT CARD PURCHASE"
+        )
+        self.assertEqual(description, "MERCHANT")
+        self.assertEqual(type_val, "DEBIT CARD PURCHASE")
+
+    def test_pnc_default(self):
+        description, type_val = pipeline.parse_pnc_description_and_type(
+            "SOME OTHER TRANSACTION"
+        )
+        self.assertEqual(description, "SOME OTHER TRANSACTION")
+        self.assertEqual(type_val, "PNC")
+
+
 if __name__ == "__main__":
     unittest.main()

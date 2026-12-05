@@ -220,6 +220,21 @@ def parse_pnc_description_and_type(raw_description: object) -> Tuple[str, str]:
     if upper_description.startswith("ATM"):
         return description, "ATM"
 
+    if "ACH CREDIT" in upper_description:
+        clean_desc = re.sub(r"\s*ACH CREDIT\s*", " ", upper_description, flags=re.IGNORECASE)
+        clean_desc = re.sub(r"\s+x{2,}\d{2,4}$", "", clean_desc, flags=re.IGNORECASE).strip()
+        clean_desc = re.sub(r"\s+", " ", clean_desc).strip()
+        return clean_desc, "ACH CREDIT"
+
+    if "ACH DEBIT" in upper_description:
+        clean_desc = re.sub(r"\s*ACH DEBIT\s*", " ", upper_description, flags=re.IGNORECASE)
+        clean_desc = re.sub(r"\s+x{2,}\d{2,4}$", "", clean_desc, flags=re.IGNORECASE).strip()
+        clean_desc = re.sub(r"\s+", " ", clean_desc).strip()
+        return clean_desc, "ACH DEBIT"
+
+    if upper_description.startswith("ACH"):
+        return description, "ACH"
+
     return description, "PNC"
 
 

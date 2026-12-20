@@ -76,11 +76,21 @@ class WorkbookCliTests(unittest.TestCase):
             [],
             row,
         )
-        add_table(
+        row = add_table(
             sheet,
             "ManualCategoryOverride",
             ["Date", "Amount", "Description", "Description Category"],
             [],
+            row,
+        )
+        add_table(
+            sheet,
+            "ReportingCategoryLookup",
+            ["Income or Expense", "Description Category", "Reporting Category"],
+            [
+                ["Expense", "Dining", "Food and Groceries"],
+                ["Income", "Interest", "High APY Account Interest Earnings"],
+            ],
             row,
         )
         workbook.save(path)
@@ -163,7 +173,79 @@ class WorkbookCliTests(unittest.TestCase):
             self.assertEqual(len(result), 1)
             self.assertEqual(len(pd.read_csv(output_path)), 1)
             self.assertEqual(len(pd.read_csv(excluded_output_path)), 0)
+            self.assertEqual(result.iloc[0]["Reporting Category"], "Food and Groceries")
+            self.assertEqual(
+                pd.read_csv(output_path).iloc[0]["Reporting Category"],
+                "Food and Groceries",
+            )
             self.assertIn(f"Wrote 0 excluded rows to {excluded_output_path.resolve()}", stdout.getvalue())
+
+    def test_reporting_category_lookup_normalizes_composite_keys_and_handles_fallbacks(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workbook_path = Path(temp_dir) / "Budget.xlsx"
+            self.create_workbook(workbook_path)
+            workbook = pipeline.load_workbook_table_data(workbook_path)
+            lookup = pipeline.load_reporting_category_lookup_from_workbook(workbook)
+            transactions = pd.DataFrame(
+                [
+                    {
+                        "Income or Expense": " income ",
+                        "Description Category": "  PAYROLL: New Employer  ",
+                    },
+                    {
+                        "Income or Expense": "Income",
+                        "Description Category": "PAYROLL: CorePower Yoga",
+                    },
+                    {
+                        "Income or Expense": "Expense",
+                        "Description Category": " Dining ",
+                    },
+                    {
+                        "Income or Expense": "Income",
+                        "Description Category": None,
+                    },
+                    {
+                        "Income or Expense": "Expense",
+                        "Description Category": " ",
+                    },
+                ]
+            )
+
+            result = pipeline.apply_reporting_categories(transactions, lookup)
+
+        self.assertEqual(
+            result["Reporting Category"].tolist(),
+            [
+                "Full-Time Job Income",
+                "CorePower Yoga",
+                "Food and Groceries",
+                "Other / Unmapped",
+                "Other",
+            ],
+        )
+
+    def test_reporting_category_lookup_rejects_normalized_duplicate_keys(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workbook = Workbook()
+            sheet = workbook.active
+            add_table(
+                sheet,
+                "ReportingCategoryLookup",
+                ["Income or Expense", "Description Category", "Reporting Category"],
+                [
+                    ["Income", "Interest", "High APY Account Interest Earnings"],
+                    [" income ", " INTEREST ", "Other / Unmapped"],
+                ],
+                1,
+            )
+            path = Path(temp_dir) / "Budget.xlsx"
+            workbook.save(path)
+            workbook_data = pipeline.load_workbook_table_data(
+                path, ["ReportingCategoryLookup"]
+            )
+
+            with self.assertRaisesRegex(ValueError, "duplicate composite keys"):
+                pipeline.load_reporting_category_lookup_from_workbook(workbook_data)
 
     def test_paths_json_supplies_workbook_and_paths(self):
         with tempfile.TemporaryDirectory() as temp_dir:

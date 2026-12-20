@@ -10,6 +10,7 @@ Output columns:
 - Type
 - Income or Expense
 - Description Category
+- Reporting Category
 
 """
 
@@ -39,6 +40,7 @@ OUTPUT_COLUMNS = [
     "Type",
     "Income or Expense",
     "Description Category",
+    "Reporting Category",
 ]
 
 INCOME_UPWORK_TYPES = {"Bonus", "Fixed-price", "Hourly", "Expense reimbursement"}
@@ -49,6 +51,7 @@ WORKBOOK_RULE_TABLES: Dict[str, str] = {
     "description_excludes": "DescriptionExcludes",
     "event_replacements": "EventReplacements",
     "manual_category_override": "ManualCategoryOverride",
+    "reporting_category_lookup": "ReportingCategoryLookup",
 }
 
 # Shared OneDrive config: paths are relative to the ONEDRIVE environment variable.
@@ -413,6 +416,86 @@ def load_description_lookup_from_workbook(
             lookup[key] = value
 
     return lookup
+
+
+def normalize_reporting_category_key(flow: object, category: object) -> Tuple[str, str]:
+    return normalize_text(flow).upper(), normalize_text(category).upper()
+
+
+def load_reporting_category_lookup_from_workbook(
+    workbook: Any,
+    table_name: str = WORKBOOK_RULE_TABLES["reporting_category_lookup"],
+) -> Dict[Tuple[str, str], str]:
+    df = read_workbook_table_as_dataframe(workbook, table_name)
+    required_columns = {
+        "Income or Expense",
+        "Description Category",
+        "Reporting Category",
+    }
+    missing_columns = sorted(required_columns.difference(df.columns))
+    if missing_columns:
+        raise ValueError(
+            f"{table_name} is missing required columns: {', '.join(missing_columns)}"
+        )
+
+    lookup: Dict[Tuple[str, str], str] = {}
+    duplicates: List[Tuple[str, str]] = []
+    for _, row in df.iterrows():
+        flow = normalize_text(row["Income or Expense"])
+        category = normalize_text(row["Description Category"])
+        reporting_category = normalize_text(row["Reporting Category"])
+        if not flow:
+            raise ValueError(f"{table_name} contains a row without Income or Expense")
+        if not reporting_category:
+            raise ValueError(
+                f"{table_name} contains an empty Reporting Category for "
+                f"{flow} | {category or '(blank)'}"
+            )
+
+        key = normalize_reporting_category_key(flow, category)
+        if key in lookup:
+            duplicates.append(key)
+            continue
+        lookup[key] = reporting_category
+
+    if duplicates:
+        keys = ", ".join(f"{flow} | {category or '(blank)'}" for flow, category in duplicates)
+        raise ValueError(f"{table_name} contains duplicate composite keys: {keys}")
+    return lookup
+
+
+def determine_reporting_category(
+    flow: object,
+    description_category: object,
+    lookup: Dict[Tuple[str, str], str],
+) -> str:
+    normalized_flow, normalized_category = normalize_reporting_category_key(
+        flow, description_category
+    )
+
+    if normalized_flow == "INCOME" and normalized_category.startswith("PAYROLL:"):
+        if normalized_category.startswith("PAYROLL: COREPOWER"):
+            return "CorePower Yoga"
+        return "Full-Time Job Income"
+
+    mapped = lookup.get((normalized_flow, normalized_category))
+    if mapped:
+        return mapped
+    return "Other / Unmapped" if normalized_flow == "INCOME" else "Other"
+
+
+def apply_reporting_categories(
+    all_txns: pd.DataFrame,
+    lookup: Dict[Tuple[str, str], str],
+) -> pd.DataFrame:
+    df = to_standard_frame(all_txns).copy()
+    df["Reporting Category"] = df.apply(
+        lambda row: determine_reporting_category(
+            row["Income or Expense"], row["Description Category"], lookup
+        ),
+        axis=1,
+    )
+    return df
 
 
 def load_description_excludes_from_workbook(
@@ -1239,6 +1322,7 @@ def build_all_transactions_from_workbook(
     manual_categories = load_manual_categories_from_workbook(workbook)
     transaction_excludes = load_transaction_excludes_from_workbook(workbook)
     event_replacements = load_event_replacements_from_workbook(workbook)
+    reporting_category_lookup = load_reporting_category_lookup_from_workbook(workbook)
 
     all_txns, excluded_txns = apply_original_rules_with_exclusions(
         all_txns,
@@ -1250,6 +1334,7 @@ def build_all_transactions_from_workbook(
     if not event_replacements.empty:
         all_txns = pd.concat([all_txns, event_replacements], ignore_index=True)
 
+    all_txns = apply_reporting_categories(all_txns, reporting_category_lookup)
     all_txns, date_excluded = sort_and_exclude_invalid_post_dates(all_txns)
     if not date_excluded.empty:
         excluded_txns = pd.concat([excluded_txns, date_excluded], ignore_index=True)

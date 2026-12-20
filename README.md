@@ -70,6 +70,12 @@ The unified output contains:
 - Type
 - Income or Expense
 - Description Category
+- Reporting Category
+
+Reporting categories are derived in Python after description categorization, manual
+overrides, and event replacements. The workbook's `ReportingCategoryLookup` table
+maps the composite key of `Income or Expense` plus `Description Category`. Payroll
+wildcards are handled in the pipeline before lookup fallback values are applied.
 
 ## Why This Exists
 
